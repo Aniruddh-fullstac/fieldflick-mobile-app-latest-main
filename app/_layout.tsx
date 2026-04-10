@@ -1,11 +1,19 @@
 import { GluestackUIProvider } from "@/components/ui/gluestack-ui-provider";
-import { Paths } from "@/data/paths";
 import "@/global.css";
 import { useCustomModal } from "@/hooks/useCustomModal";
 import { store } from "@/store";
 import { ThemeProvider } from "@/theme";
 import { setupFcmTokenRefreshListener } from "@/utils/fcmTokenManager";
 import { canUseReactNativeFirebase } from "@/utils/canUseReactNativeFirebase";
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  Inter_800ExtraBold,
+  Inter_800ExtraBold_Italic,
+  useFonts,
+} from "@expo-google-fonts/inter";
 import Entypo from "@expo/vector-icons/Entypo";
 import messaging from "@react-native-firebase/messaging";
 import * as Font from "expo-font";
@@ -33,24 +41,19 @@ Notifications.setNotificationHandler({
 });
 export default function RootLayout() {
   const { showModal, ModalComponent } = useCustomModal();
-  // const notificationListener = useRef();
-  // const responseListener = useRef();
-  const router = useRouter()
+  const router = useRouter();
 
-  
-      useEffect(() => {
-      const checkStartup = async () => {
-        const isLoggedIn = await SecureStore.getItemAsync('token');
-        if (isLoggedIn) {
-          router.replace(Paths.Home); // or wherever your login screen is
-        }
-  
-      };
-  
-      checkStartup();
-    }, [router]);
+  const [interLoaded] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold,
+    Inter_800ExtraBold_Italic,
+  });
 
- 
+  // Startup routing is handled by `app/index` (splash) → /home or /login
+
   useEffect(() => {
     const checkTokenAndSetupListener = async () => {
       try {
@@ -125,17 +128,16 @@ export default function RootLayout() {
     async function prepare() {
       try {
         await Font.loadAsync(Entypo.font);
-        await new Promise((resolve) => setTimeout(resolve, 2000)); // simulate delay
       } catch (e) {
         console.warn(e);
-      } finally {
-        // ✅ Manually hide native splash screen
+      }
+      if (interLoaded) {
         await SplashScreen.hideAsync();
       }
     }
 
-    prepare();
-  }, []);
+    void prepare();
+  }, [interLoaded]);
 
   // Deep link handling
   useEffect(() => {
@@ -201,7 +203,7 @@ export default function RootLayout() {
     <GluestackUIProvider mode="dark">
       <ReduxProvider store={store}>
         <GestureHandlerRootView style={{ flex: 1 }}>
-          <SafeAreaView style={{ flex: 1, backgroundColor: "#0C0C11" }}>
+          <SafeAreaView style={{ flex: 1, backgroundColor: "#000000" }}>
             <ThemeProvider>
               <StatusBar barStyle="light-content" />
               <Slot />

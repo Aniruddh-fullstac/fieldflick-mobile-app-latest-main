@@ -130,9 +130,9 @@ const config: ExpoConfig = {
   extra: {
     router: {},
     eas: {
-      projectId: "484d0313-3003-47cb-85e6-0084852d6892"
-    }
-  }
+      projectId: "841b5004-b805-4954-bb29-65fa21eace8e",
+    },
+  },
 };
 
 module.exports = config;
