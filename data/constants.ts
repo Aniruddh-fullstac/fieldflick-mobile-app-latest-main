@@ -1,7 +1,6 @@
-// export const BASE_URL = "http://fieldflicks-dev.eba-knfhz6fx.ap-south-1.elasticbeanstalk.com";
+// Local Nest on LAN — override with EXPO_PUBLIC_BASE_URL in `.env`. Emulator: http://10.0.2.2:8000
 export const BASE_URL =
-  process.env.EXPO_PUBLIC_BASE_URL ?? "https://d1uqp5chv133l2.cloudfront.net";
-// export const BASE_URL = "https://c2dd0bc6d47d.ngrok-free.app";
+  process.env.EXPO_PUBLIC_BASE_URL ?? "http://192.168.0.106:8000";
 
 export const GOOGLE_WEB_CLIENT_ID =
   process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ??

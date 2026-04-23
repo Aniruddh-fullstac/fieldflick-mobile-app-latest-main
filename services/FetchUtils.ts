@@ -1,3 +1,4 @@
+import { BASE_URL } from "@/data/constants";
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "axios";
 import { MMKV } from "react-native-mmkv";
 
@@ -15,8 +16,6 @@ export function getAuthToken(): string | undefined {
 export function clearAuthToken(): void {
   storage.delete(TOKEN_KEY);
 }
-
-const BASE_URL = " https://fieldflicks.ngrok.app";
 
 const apiClient: AxiosInstance = axios.create({
   baseURL: BASE_URL,

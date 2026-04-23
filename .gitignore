@@ -11,6 +11,9 @@ npm-debug.*
 web-build/
 .env
 
+# Local reference clone (nested git repo — do not commit)
+_ref_fieldflixweb/
+
 /android 
 android 
 

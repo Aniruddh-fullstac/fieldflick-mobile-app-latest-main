@@ -22,11 +22,15 @@ async function getToken(): Promise<string | null> {
   return await SecureStore.getItemAsync("token");
 }
 
+const STEP_ADJUST_SEC = 5 * 60;
+
 export function useCountdown(initialSeconds: number, turfId: string, cameraId?: string | string[]) {
   const [timeLeft, setTimeLeft] = useState(initialSeconds);
   const [isRunning, setIsRunning] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const intervalRef = useRef<NodeJS.Timeout>(undefined);
-  const recordingIdRef = useRef<string>(undefined);
+  const timeLeftRef = useRef(initialSeconds);
+  const recordingIdRef = useRef<string | undefined>(undefined);
   const [userId, setUserId] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [showStop, setShowStop] = useState(false);
@@ -59,7 +63,7 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
         setToken(tokenNew);
         if (tokenNew) {
           const decoded = jwtDecode<DecodedToken>(tokenNew);
-          setUserId(decoded.user_id);
+          setUserId(decoded.user_id ?? null);
         }
       } catch (err) {
         console.error("Error decoding token:", err);
@@ -71,6 +75,7 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
 
   useEffect(() => {
     setTimeLeft(initialSeconds);
+    timeLeftRef.current = initialSeconds;
     setIsRunning(false);
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
@@ -78,14 +83,27 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
     }
   }, [initialSeconds]);
 
+  useEffect(() => {
+    timeLeftRef.current = timeLeft;
+  }, [timeLeft]);
+
   const start = useCallback(async () => {
     try {
       const tokenNew = await getToken();
       setToken(tokenNew);
 
+      if (!tokenNew) {
+        showModal("error", "Not signed in", "Please log in again.");
+        return;
+      }
+
       const decoded = jwtDecode<DecodedToken>(tokenNew);
-      const userId = decoded.user_id;
+      const userId = decoded.user_id ?? null;
       setUserId(userId);
+      if (!userId) {
+        showModal("error", "Not signed in", "Missing user id in token.");
+        return;
+      }
       const actualCameraId = Array.isArray(cameraId) ? cameraId[0] : cameraId || "27ce1af1-721a-421c-9223-3ddeda95f315";
 
       const payload = {
@@ -108,6 +126,9 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
 
       recordingIdRef.current = newId;
       setTimeLeft(initialSeconds);
+      setIsPaused(false);
+      const endMs = Date.now() + initialSeconds * 1000;
+      await SecureStore.setItemAsync("end_time", String(endMs));
       setIsRunning(true);
 
       const nowIso = new Date().toISOString();
@@ -142,7 +163,7 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
     const cameraID = await SecureStore.getItemAsync(RECORDING_CAMERA_ID);
     const turfID = await SecureStore.getItemAsync(TURF_ID);
 
-    recordingIdRef.current = cameraID;
+    recordingIdRef.current = cameraID ?? undefined;
     setTimeLeft(initialSeconds);
     setIsRunning(true);
   };
@@ -198,7 +219,7 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
       
       // Delay navigation to allow user to see the success modal
       setTimeout(() => {
-        navigation.push(Paths.Home);
+        navigation.push(Paths.recordings);
       }, 2000);
     } catch (err: any) {
       console.error("❌ stop() error:", err.response?.data || err.message);
@@ -230,33 +251,70 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
   // }, [isRunning]);
 
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning || isPaused) {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = undefined;
+      }
+      return;
+    }
 
-    const runTimer = async () => {
-      const now = Date.now();
-      const endTime = now + timeLeft * 1000;
-
-      await SecureStore.setItemAsync("end_time", endTime.toString());
-
-      intervalRef.current = setInterval(async () => {
-        const current = Date.now();
-        const remaining = Math.floor((endTime - current) / 1000);
-        if (remaining <= 0) {
-          clearInterval(intervalRef.current!);
-          setTimeLeft(0);
-          setIsRunning(false);
-          await emptyALLlocalStorage();
-          stop();
-        } else {
-          setTimeLeft(remaining);
-        }
-      }, 1000);
+    const tick = async () => {
+      const endTimeStr = await SecureStore.getItemAsync("end_time");
+      if (!endTimeStr) return;
+      const endTime = parseInt(endTimeStr, 10);
+      const remaining = Math.max(0, Math.floor((endTime - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0) {
+        if (intervalRef.current) clearInterval(intervalRef.current);
+        setIsRunning(false);
+        await emptyALLlocalStorage();
+        stop();
+      }
     };
 
-    runTimer();
+    void tick();
+    intervalRef.current = setInterval(() => {
+      void tick();
+    }, 1000);
 
-    return () => clearInterval(intervalRef.current!);
-  }, [isRunning]);
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = undefined;
+      }
+    };
+  }, [isRunning, isPaused]);
+
+  const togglePause = useCallback(async () => {
+    if (!isRunning) return;
+    if (!isPaused) {
+      const endTimeStr = await SecureStore.getItemAsync("end_time");
+      if (endTimeStr) {
+        const rem = Math.max(0, Math.floor((parseInt(endTimeStr, 10) - Date.now()) / 1000));
+        setTimeLeft(rem);
+      }
+      await SecureStore.deleteItemAsync("end_time");
+      setIsPaused(true);
+    } else {
+      const rem = timeLeftRef.current;
+      await SecureStore.setItemAsync("end_time", String(Date.now() + rem * 1000));
+      setIsPaused(false);
+    }
+  }, [isRunning, isPaused]);
+
+  const adjustRemaining = useCallback(
+    async (deltaSec: number) => {
+      setTimeLeft((r) => {
+        const next = Math.min(initialSeconds, Math.max(0, r + deltaSec));
+        if (isRunning && !isPaused) {
+          void SecureStore.setItemAsync("end_time", String(Date.now() + next * 1000));
+        }
+        return next;
+      });
+    },
+    [initialSeconds, isRunning, isPaused],
+  );
 
   useEffect(() => {
     const subscription = AppState.addEventListener(
@@ -300,8 +358,12 @@ export function useCountdown(initialSeconds: number, turfId: string, cameraId?: 
   return {
     timeLeft,
     isRunning,
+    isPaused,
     start,
     stop,
+    togglePause,
+    adjustRemaining,
+    stepAdjustSec: STEP_ADJUST_SEC,
     restoreTimer,
     showStop,
     loading,

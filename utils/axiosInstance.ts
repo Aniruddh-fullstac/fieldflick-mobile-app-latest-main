@@ -37,7 +37,7 @@ axiosInstance.interceptors.response.use(
       // Remove stored token
       await SecureStore.deleteItemAsync("token");
       await SecureStore.deleteItemAsync("fcmToken");
-      router.replace(Paths.LoginScreen); // or '/(auth)/login' depending on your folder setup
+      router.replace(Paths.login);
 
       return Promise.reject(new Error("Unauthorized"));
     }

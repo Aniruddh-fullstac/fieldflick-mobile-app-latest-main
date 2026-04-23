@@ -20,7 +20,7 @@ const config: ExpoConfig = {
       NSMicrophoneUsageDescription: "FieldFlicks needs access to your microphone so you can record audio when capturing videos.",
       NSPhotoLibraryUsageDescription: "FieldFlicks needs access to your photo library so you can upload a profile picture and share images from your device.",
       NSPhotoLibraryAddUsageDescription: "FieldFlicks needs permission to save photos and videos to your library after you capture or edit them.",
-      NSLocationWhenInUseUsageDescription: "FieldFlicks uses your location to provide location-based services and improve your experience.",
+      NSLocationWhenInUseUsageDescription: "FieldFlicks uses your location to show your city on the home screen and list nearby sports arenas.",
       NSLocationAlwaysAndWhenInUseUsageDescription: "FieldFlicks may need continuous location access to support background location features.",
       NSContactsUsageDescription: "FieldFlicks can access your contacts so you can invite friends and share content easily.",
       NSCalendarsUsageDescription: "FieldFlicks can access your calendar to help schedule and manage important events.",
@@ -44,6 +44,7 @@ const config: ExpoConfig = {
     package: "com.fieldflicks",
     googleServicesFile: "./google-services.json",
     versionCode: 40,
+    usesCleartextTraffic: true,
     config: {
       googleMaps: {
         apiKey: "AIzaSyCr-EoENqIoMq9ftiQKsuNUpWNUEHtM0d4"
@@ -91,7 +92,9 @@ const config: ExpoConfig = {
           // useFrameworks: "static"
         },
         android: {
-          enableHermes: false  // Disable Hermes temporarily
+          enableHermes: false, // Disable Hermes temporarily
+          // Required for http://<LAN-IP>:8000 — default manifest omits cleartext without this.
+          usesCleartextTraffic: true,
         }
       }
     ],
@@ -130,9 +133,9 @@ const config: ExpoConfig = {
   extra: {
     router: {},
     eas: {
-      projectId: "484d0313-3003-47cb-85e6-0084852d6892"
-    }
-  }
+      projectId: "841b5004-b805-4954-bb29-65fa21eace8e",
+    },
+  },
 };
 
 module.exports = config;

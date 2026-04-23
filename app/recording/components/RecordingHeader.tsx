@@ -26,7 +26,7 @@ export default function RecordingHeader({ handleConfirmStop, isRunning }: any) {
       await SecureStore.deleteItemAsync(TIME_LEFT_KEY);
       await SecureStore.deleteItemAsync(TIME_TURF_NAME);
       await SecureStore.deleteItemAsync(TIME_GROUNDLOCATION);
-      router.push(Paths.Home);
+      router.push(Paths.home);
     }
   };
   return (
