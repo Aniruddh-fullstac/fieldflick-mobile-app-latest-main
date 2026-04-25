@@ -26,8 +26,10 @@ export const useSharedRecordings = (): UseSharedRecordingsReturn => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await axiosInstance.get('/recording/shared-with-me?include=turf,camera,recordingHighlights');
-      const data = response.data?.data || [];
+      const response = await axiosInstance.get<unknown[]>(
+        '/recording/shared-with-me?include=turf,camera,recordingHighlights',
+      );
+      const data = Array.isArray(response.data) ? response.data : [];
       console.log('📱 Raw shared-with-me response: ------------------', JSON.stringify(data, null, 2));
       
       // Transform the wrapped recording data to match the Recording interface

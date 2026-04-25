@@ -19,9 +19,16 @@ export const fetchNotificationCount = createAsyncThunk(
   "home/fetchNotificationCount",
   async (_, thunkAPI) => {
     try {
-      const response = await axiosInstance.get("/notification/user/count");
-      const count = response?.data?.data ?? 0;
-      return count;
+      const response = await axiosInstance.get<number | { count?: number }>(
+        "/notification/user/count"
+      );
+      const d = response.data;
+      if (typeof d === "number" && !Number.isNaN(d)) return d;
+      if (d && typeof d === "object" && "count" in d) {
+        const c = (d as { count?: number }).count;
+        return typeof c === "number" && !Number.isNaN(c) ? c : 0;
+      }
+      return 0;
     } catch (error: any) {
       return thunkAPI.rejectWithValue(error.message || "Failed to fetch");
     }

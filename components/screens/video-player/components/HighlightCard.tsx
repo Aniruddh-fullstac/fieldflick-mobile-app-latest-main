@@ -294,12 +294,13 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
                     // Show loading state
                     showCustomAlert("loading", "Processing", "Preparing your video for sharing...", false);
                     
-                    const response = await axiosInstance.post(
-                      `recording/highlight/${highlight.id}/process`
-                    );
-                    console.log('Highlight processed successfully:', JSON.stringify(response.data.data.signedUrl, null, 2));
-                    
-                    const signedUrl = response.data.data.signedUrl;
+                    const response = await axiosInstance.post<{
+                      signedUrl?: string;
+                      data?: { signedUrl?: string };
+                    }>(`recording/highlight/${highlight.id}/process`);
+                    const p = response.data;
+                    const signedUrl = p.signedUrl ?? p.data?.signedUrl;
+                    console.log('Highlight processed successfully:', JSON.stringify(signedUrl, null, 2));
                     if (signedUrl) {
                       // Download and share the video file
                       await downloadVideo(signedUrl, highlight.id);

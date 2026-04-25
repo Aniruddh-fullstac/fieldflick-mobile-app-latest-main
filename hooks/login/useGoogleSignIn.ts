@@ -54,12 +54,12 @@ export function useGoogleSignIn(): UseGoogleSignInResult {
       }
 
       // Use axiosInstance instead of raw axios
-      const response = await axiosInstance.post<{ data: IUserSchema }>(
+      const response = await axiosInstance.post<IUserSchema>(
         `/auth/google/mobile-login`,
         { idToken }
       );
 
-      const userData = response.data.data;
+      const userData = response.data;
 
       dispatch(setUserInRedux(userData));
       await SecureStore.setItemAsync("token", userData.token);

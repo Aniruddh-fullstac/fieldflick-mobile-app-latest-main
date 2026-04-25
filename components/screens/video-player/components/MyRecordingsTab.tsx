@@ -3,7 +3,7 @@ import { setRecording } from "@/store/slices/recording";
 import axiosInstance from "@/utils/axiosInstance";
 import React, { useEffect } from "react";
 import { ScrollView, StyleSheet } from "react-native";
-import { MyRecordingsApiResponse, Recording } from "../type";
+import { Recording } from "../type";
 import { extractMuxStreamId } from "../VideoPlayerScreen";
 import VideoCard from "./VideoCard";
 import { VideoCardSkeleton } from "./VideoCardSkeleton";
@@ -19,11 +19,12 @@ export default function MyRecordingsTab() {
     const fetchRecordings = async () => {
       try {
         setLoading(true);
-        const response = await axiosInstance.get<MyRecordingsApiResponse>(
+        const response = await axiosInstance.get<Recording[]>(
           "/recording/my-recordings"
         );
-        setRecordings(response.data.data);
-        dispatch(setRecording(response.data.data));
+        const list = Array.isArray(response.data) ? response.data : [];
+        setRecordings(list);
+        dispatch(setRecording(list));
       } catch (error: any) {
         console.error(
           "Error fetching recordings:",

@@ -1,8 +1,11 @@
 import { Paths } from '@/data/paths';
 import { getMyRecordings, getNotificationCount, getTurfsPage } from '@/lib/fieldflix-api';
 import { FF } from '@/screens/fieldflix/fonts';
-import { WEB_RECENT_SESSIONS } from '@/screens/fieldflix/homeWebParity';
 import { WebShell } from '@/screens/fieldflix/WebShell';
+import {
+  formatRecordingTimeLabel,
+  highlightCountFromRecording,
+} from '@/utils/recordingDisplay';
 import { WEB } from '@/screens/fieldflix/webDesign';
 import { BG } from '@/screens/fieldflix/bundledBackgrounds';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -116,20 +119,18 @@ function mapTurfToArena(
 }
 
 function mapRecordingToRecent(s: any, idx: number): RecentRow {
-  const d = s?.created_at ? new Date(String(s.created_at)) : null;
+  const raw = s?.startTime ?? s?.endTime ?? s?.created_at;
+  const d = raw ? new Date(String(raw)) : null;
   const valid = d != null && !Number.isNaN(d.getTime());
   const thumbTime = valid
     ? `${String(d!.getHours()).padStart(2, '0')}:${String(d!.getMinutes()).padStart(2, '0')}`
     : '--:--';
-  const timeLabel = valid
-    ? d!.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-    : '';
-  const highlights = s?.highlights_count ?? s?.highlight_count ?? s?.highlights ?? s?.tags_count ?? 0;
-  const score = typeof highlights === 'number' ? highlights : Number(highlights) || 0;
+  const timeLabel = valid ? formatRecordingTimeLabel(d!) : '';
+  const score = highlightCountFromRecording(s);
   return {
     id: String(s?.id ?? idx),
     arenaName: s?.turf?.name ?? s?.recording_name ?? s?.name ?? 'Session',
-    location: s?.turf?.city ?? s?.turf?.address_line ?? '',
+    location: s?.turf?.city ?? s?.turf?.address_line ?? s?.turf?.location ?? '',
     timeLabel,
     thumbTime,
     score,
@@ -152,7 +153,13 @@ export default function FieldflixHomeScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
+        const { status: existing } = await Location.getForegroundPermissionsAsync();
+        if (cancelled) return;
+        let status = existing;
+        if (status === 'undetermined') {
+          const r = await Location.requestForegroundPermissionsAsync();
+          status = r.status;
+        }
         if (cancelled) return;
         if (status !== 'granted') {
           setLocationLabel('Location access denied');
@@ -231,10 +238,10 @@ export default function FieldflixHomeScreen() {
     [turfs, userCoords],
   );
 
-  const recentRows: RecentRow[] = useMemo(() => {
-    if (sessions.length > 0) return sessions.map(mapRecordingToRecent);
-    return WEB_RECENT_SESSIONS.map((r) => ({ ...r }));
-  }, [sessions]);
+  const recentRows: RecentRow[] = useMemo(
+    () => (sessions as any[]).map(mapRecordingToRecent),
+    [sessions],
+  );
 
   const navReserve = 96;
 
@@ -365,10 +372,23 @@ export default function FieldflixHomeScreen() {
               </View>
             ) : (
               arenaRows.map((arena) => (
-                <View key={arena.id} style={styles.arenaCard}>
-                  <Image source={BG.arena} style={styles.arenaImg} />
+                <Pressable
+                  key={arena.id}
+                  style={({ pressed }) => [
+                    styles.arenaCard,
+                    pressed && { opacity: 0.88 },
+                  ]}
+                  onPress={() => router.push(Paths.scan)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open QR scan for ${arena.name}`}
+                >
+                  <View style={styles.arenaImgWrap}>
+                    <Image source={BG.arena} style={styles.arenaImg} />
+                  </View>
                   <View style={styles.arenaBody}>
-                    <Text style={styles.arenaName}>{arena.name}</Text>
+                    <View style={styles.arenaNameWrap}>
+                      <Text style={styles.arenaName}>{arena.name}</Text>
+                    </View>
                     <View style={styles.arenaMetaRow}>
                       <MaterialCommunityIcons name="map-marker" size={14} color="#94a3b8" />
                       <Text style={styles.arenaMetaText}>{arena.location}</Text>
@@ -385,7 +405,7 @@ export default function FieldflixHomeScreen() {
                       <Text style={styles.arenaChipText}>₹{arena.pricePerHr}/hr</Text>
                     </View>
                   </View>
-                </View>
+                </Pressable>
               ))
             )}
           </ScrollView>
@@ -402,42 +422,48 @@ export default function FieldflixHomeScreen() {
             </View>
 
             <View style={styles.recentList}>
-              {recentRows.map((session) => (
-                <View key={session.id} style={styles.recentCard}>
-                  <View style={styles.recentThumb}>
-                    <ExpoImage
-                      source={BG.homeHero}
-                      style={StyleSheet.absoluteFillObject}
-                      contentFit="cover"
-                      contentPosition="center"
-                    />
-                    <View style={styles.recentThumbTag}>
-                      <Text style={styles.recentThumbText}>{session.thumbTime}</Text>
+              {recentRows.length === 0 ? (
+                <Text style={styles.recentEmpty}>
+                  No sessions yet. Start a recording to see your games here.
+                </Text>
+              ) : (
+                recentRows.map((session) => (
+                  <View key={session.id} style={styles.recentCard}>
+                    <View style={styles.recentThumb}>
+                      <ExpoImage
+                        source={BG.homeHero}
+                        style={StyleSheet.absoluteFillObject}
+                        contentFit="cover"
+                        contentPosition={{ top: '22%', left: '50%' }}
+                      />
+                      <View style={styles.recentThumbTag}>
+                        <Text style={styles.recentThumbText}>{session.thumbTime}</Text>
+                      </View>
                     </View>
-                  </View>
-                  <View style={styles.recentMeta}>
-                    <Text style={styles.recentArena} numberOfLines={1}>
-                      {session.arenaName}
-                    </Text>
-                    <View style={styles.recentRow}>
-                      <MaterialCommunityIcons name="map-marker" size={14} color="#22C55E" />
-                      <Text style={styles.recentRowText} numberOfLines={1}>
-                        {session.location}
+                    <View style={styles.recentMeta}>
+                      <Text style={styles.recentArena} numberOfLines={1}>
+                        {session.arenaName}
                       </Text>
+                      <View style={styles.recentRow}>
+                        <MaterialCommunityIcons name="map-marker" size={14} color="#22C55E" />
+                        <Text style={styles.recentRowText} numberOfLines={1}>
+                          {session.location || '—'}
+                        </Text>
+                      </View>
+                      <View style={styles.recentRow}>
+                        <MaterialCommunityIcons name="clock-outline" size={14} color="#22C55E" />
+                        <Text style={styles.recentRowText} numberOfLines={1}>
+                          {session.timeLabel}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.recentRow}>
-                      <MaterialCommunityIcons name="clock-outline" size={14} color="#22C55E" />
-                      <Text style={styles.recentRowText} numberOfLines={1}>
-                        {session.timeLabel}
-                      </Text>
+                    <View style={styles.recentScore}>
+                      <MaterialCommunityIcons name="trophy" size={16} color="#22C55E" />
+                      <Text style={styles.recentScoreText}>{session.score}</Text>
                     </View>
                   </View>
-                  <View style={styles.recentScore}>
-                    <MaterialCommunityIcons name="trophy" size={16} color="#22C55E" />
-                    <Text style={styles.recentScoreText}>{session.score}</Text>
-                  </View>
-                </View>
-              ))}
+                ))
+              )}
             </View>
           </View>
 
@@ -493,8 +519,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 16,
+    paddingTop: 2,
+    paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: WEB.headerBorder,
   },
@@ -559,7 +585,7 @@ const styles = StyleSheet.create({
 
   heroWrap: {
     paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingTop: 6,
   },
   heroCard: {
     height: 320,
@@ -663,7 +689,7 @@ const styles = StyleSheet.create({
   sportCard: {
     width: 128,
     height: 128,
-    borderRadius: 20,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     paddingTop: 10,
@@ -704,7 +730,7 @@ const styles = StyleSheet.create({
   arenaRow: {
     paddingHorizontal: 20,
     gap: 14,
-    alignItems: 'stretch',
+    alignItems: 'flex-start',
   },
   arenaLoading: {
     width: 280,
@@ -725,6 +751,8 @@ const styles = StyleSheet.create({
   },
   arenaCard: {
     width: 280,
+    flexShrink: 0,
+    alignItems: 'stretch',
     borderRadius: 20,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
@@ -736,22 +764,42 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 6,
   },
+  /** Fixed size image area — matches web `h-[140px] w-full` inside `w-[280px]` card (no full-bleed stretch). */
+  arenaImgWrap: {
+    width: 280,
+    height: 140,
+    overflow: 'hidden',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+  },
   arenaImg: {
-    width: '100%',
+    width: 280,
     height: 140,
     resizeMode: 'cover',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
   },
   arenaBody: {
+    width: '100%',
+    maxWidth: 280,
     paddingTop: 14,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingBottom: 18,
     gap: 6,
+    alignSelf: 'stretch',
+  },
+  /** Bounds title width so long names wrap instead of one-line ellipsize/overflow. */
+  arenaNameWrap: {
+    width: '100%',
+    maxWidth: 248,
+    alignSelf: 'stretch',
   },
   arenaName: {
     fontFamily: FF.bold,
     fontSize: 16,
-    lineHeight: 20,
+    lineHeight: 22,
     color: WEB.white,
+    width: '100%',
   },
   arenaMetaRow: {
     flexDirection: 'row',
@@ -817,6 +865,13 @@ const styles = StyleSheet.create({
     color: '#22C55E',
   },
   recentList: { gap: 12 },
+  recentEmpty: {
+    fontFamily: FF.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: 'rgba(255,255,255,0.55)',
+    paddingVertical: 8,
+  },
   recentCard: {
     flexDirection: 'row',
     gap: 12,

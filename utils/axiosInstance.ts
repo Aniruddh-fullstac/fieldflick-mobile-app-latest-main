@@ -1,13 +1,23 @@
 // utils/axiosInstance.ts
 import { BASE_URL } from "@/data/constants";
 import { Paths } from "@/data/paths";
+import { unwrapNestPayload } from "@/utils/unwrapNestPayload";
 import axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from "axios";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 
+const defaultHeaders: Record<string, string> = {
+  // Some mobile stacks send no UA; a few edge/WAF rules reject empty UAs
+  "User-Agent": "FieldFlicks/1.0 (React Native; FieldFlicks Mobile)",
+  ...(BASE_URL.includes("ngrok")
+    ? { "ngrok-skip-browser-warning": "true" as const }
+    : {}),
+};
+
 const axiosInstance = axios.create({
   baseURL: BASE_URL,
-  timeout: 10000,
+  timeout: 20000,
+  headers: defaultHeaders,
 });
 
 // Inject token before request
@@ -25,6 +35,17 @@ axiosInstance.interceptors.request.use(
   (error: AxiosError) => {
     return Promise.reject(error);
   }
+);
+
+// Unwrap Nest success envelope for every call (so callers use `response.data` as the API payload)
+axiosInstance.interceptors.response.use(
+  (response: AxiosResponse) => {
+    if (response.data !== undefined) {
+      response.data = unwrapNestPayload(response.data);
+    }
+    return response;
+  },
+  (err) => Promise.reject(err)
 );
 
 // Handle 401 errors globally

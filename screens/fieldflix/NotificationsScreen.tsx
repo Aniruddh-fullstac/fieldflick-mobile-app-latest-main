@@ -1,11 +1,20 @@
+import { getNotifications } from '@/lib/fieldflix-api';
 import { FF } from '@/screens/fieldflix/fonts';
 import { NOTIFICATION_ICON_SRC } from '@/screens/fieldflix/notificationAssets';
-import type { NotificationItem } from '@/screens/fieldflix/notificationsSections';
-import { NOTIFICATION_SECTIONS } from '@/screens/fieldflix/notificationsSections';
+import type { NotificationIconId, NotificationItem } from '@/screens/fieldflix/notificationsSections';
 import { WebShell } from '@/screens/fieldflix/WebShell';
 import { WEB } from '@/screens/fieldflix/webDesign';
 import { useRouter } from 'expo-router';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
@@ -13,11 +22,109 @@ const BG = '#050A0E';
 const CARD_BG = '#081020';
 const MUTED = '#a8b0bc';
 
-/** Mirrors `web/src/screens/NotificationsScreen.tsx`. */
+function iconForNotificationType(t: string | null | undefined): NotificationIconId {
+  const u = String(t || '').toUpperCase();
+  if (u.includes('WELCOME')) return 'bulb';
+  if (u.includes('STOP')) return 'video';
+  if (u.includes('RECORD')) return 'video';
+  return 'trophy';
+}
+
+function formatNotifTime(iso: string | Date | undefined): string {
+  if (iso == null) return '';
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+function startOfLocalDay(d: Date): number {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x.getTime();
+}
+
+function groupNotifications(
+  list: { id: string; title: string; body: string; time: string; icon: NotificationIconId; at: number }[],
+): { label: string; items: NotificationItem[] }[] {
+  const now = new Date();
+  const today0 = startOfLocalDay(now);
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  const y0 = startOfLocalDay(y);
+  const week0 = new Date(now);
+  week0.setDate(week0.getDate() - 7);
+  const weekStart = startOfLocalDay(week0);
+
+  const today: NotificationItem[] = [];
+  const yesterday: NotificationItem[] = [];
+  const thisWeek: NotificationItem[] = [];
+  const earlier: NotificationItem[] = [];
+
+  for (const row of list) {
+    const it: NotificationItem = {
+      id: row.id,
+      title: row.title,
+      description: row.body,
+      time: row.time,
+      icon: row.icon,
+    };
+    if (row.at >= today0) today.push(it);
+    else if (row.at >= y0) yesterday.push(it);
+    else if (row.at >= weekStart) thisWeek.push(it);
+    else earlier.push(it);
+  }
+
+  const out: { label: string; items: NotificationItem[] }[] = [];
+  if (today.length) out.push({ label: 'Today', items: today });
+  if (yesterday.length) out.push({ label: 'Yesterday', items: yesterday });
+  if (thisWeek.length) out.push({ label: 'This week', items: thisWeek });
+  if (earlier.length) out.push({ label: 'Earlier', items: earlier });
+  return out;
+}
+
+/** Fetches from `GET /notification`; same layout as `web/src/screens/NotificationsScreen.tsx`. */
 export default function FieldflixNotificationsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const pt = Math.max(12, insets.top);
+  const [loading, setLoading] = useState(true);
+  const [sections, setSections] = useState<{ label: string; items: NotificationItem[] }[]>([]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const raw = await getNotifications(1, 50);
+      const list = (Array.isArray(raw) ? raw : []).map((e: any) => {
+        const at = e?.created_at ? new Date(e.created_at).getTime() : 0;
+        return {
+          id: String(e?.id ?? ''),
+          title: String(e?.title ?? 'Notification'),
+          body: String(e?.body ?? ''),
+          time: formatNotifTime(e?.created_at),
+          icon: iconForNotificationType(e?.notification_type),
+          at,
+        };
+      });
+      setSections(groupNotifications(list));
+    } catch {
+      setSections([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <WebShell backgroundColor={BG}>
@@ -41,22 +148,34 @@ export default function FieldflixNotificationsScreen() {
           <Text style={styles.headerTitle}>Notifications</Text>
         </View>
 
-        <ScrollView
-          style={styles.main}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
-          showsVerticalScrollIndicator={false}
-        >
-          {NOTIFICATION_SECTIONS.map((section, idx) => (
-            <View key={section.label} style={idx === 0 ? styles.sectionFirst : styles.sectionRest}>
-              <Text style={styles.sectionLabel}>{section.label}</Text>
-              <View style={styles.list}>
-                {section.items.map((n) => (
-                  <NotificationCard key={n.id} item={n} />
-                ))}
+        {loading ? (
+          <View style={styles.loading}>
+            <ActivityIndicator size="large" color="#22C55E" />
+          </View>
+        ) : (
+          <ScrollView
+            style={styles.main}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+            showsVerticalScrollIndicator={false}
+          >
+            {sections.length === 0 ? (
+              <Text style={styles.empty}>No notifications yet.</Text>
+            ) : null}
+            {sections.map((section, idx) => (
+              <View
+                key={section.label}
+                style={idx === 0 ? styles.sectionFirst : styles.sectionRest}
+              >
+                <Text style={styles.sectionLabel}>{section.label}</Text>
+                <View style={styles.list}>
+                  {section.items.map((n) => (
+                    <NotificationCard key={n.id} item={n} />
+                  ))}
+                </View>
               </View>
-            </View>
-          ))}
-        </ScrollView>
+            ))}
+          </ScrollView>
+        )}
       </View>
     </WebShell>
   );
@@ -116,6 +235,19 @@ const styles = StyleSheet.create({
   },
   main: {
     flex: 1,
+  },
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 48,
+  },
+  empty: {
+    fontFamily: FF.regular,
+    fontSize: 15,
+    color: MUTED,
+    textAlign: 'center',
+    marginTop: 32,
   },
   sectionFirst: {
     paddingTop: 20,

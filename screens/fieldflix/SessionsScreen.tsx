@@ -1,22 +1,75 @@
 import { Paths } from '@/data/paths';
+import { getMyRecordings } from '@/lib/fieldflix-api';
 import { FF } from '@/screens/fieldflix/fonts';
 import { FieldflixBottomNav } from '@/screens/fieldflix/BottomNav';
 import { WebShell } from '@/screens/fieldflix/WebShell';
 import { BG } from '@/screens/fieldflix/bundledBackgrounds';
-import { SESSIONS_BACK_ARROW, SESSIONS_ROW } from '@/screens/fieldflix/sessionsData';
+import { SESSIONS_BACK_ARROW, SESSIONS_ROW, type SessionRowLocal } from '@/screens/fieldflix/sessionsData';
 import { WEB } from '@/screens/fieldflix/webDesign';
-import { Image } from 'react-native';
+import { formatRecordingListWhen, sportLabelFromTurf } from '@/utils/recordingDisplay';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 /** 21px / 372px — right inset for play + Completed (web `SessionsScreen.tsx`) */
 const CARD_PAD_X_PCT = (21 / 372) * 100;
 
-type SessionRow = (typeof SESSIONS_ROW)[number];
+function pickTemplateForSport(sport: string): SessionRowLocal {
+  const s = sport.toLowerCase();
+  if (s.includes('badminton')) return SESSIONS_ROW[1];
+  if (s.includes('tennis')) return SESSIONS_ROW[2];
+  if (s.includes('basketball')) return SESSIONS_ROW[3];
+  if (s.includes('cricket')) return SESSIONS_ROW[4] ?? SESSIONS_ROW[0];
+  return SESSIONS_ROW[0];
+}
 
-/** Mirrors `web/src/screens/SessionsScreen.tsx` layout; list uses `SESSIONS_ROW` + Codia assets. */
+function mapRecordingToSessionRow(r: any): SessionRowLocal {
+  const sup = r?.turf?.sports_supported;
+  const sport = sportLabelFromTurf(
+    Array.isArray(sup) ? sup.map((x: unknown) => String(x)) : undefined,
+  );
+  const t = pickTemplateForSport(sport);
+  const when = formatRecordingListWhen(r?.startTime);
+  const cityLine = [r?.turf?.city, r?.turf?.state].filter(Boolean).join(', ');
+  const area = cityLine || r?.turf?.address_line || r?.turf?.location || '—';
+  return {
+    id: String(r.id),
+    sport,
+    arena: r?.turf?.name ?? 'Arena',
+    area,
+    when,
+    sportIcon: t.sportIcon,
+    pinIcon: t.pinIcon,
+    clockIcon: t.clockIcon,
+    playIcon: t.playIcon,
+  };
+}
+
+/** List layout from `web/src/screens/SessionsScreen.tsx`; rows from `GET /recording/my-recordings`. */
 export default function FieldflixSessionsScreen() {
   const router = useRouter();
+  const [rows, setRows] = useState<SessionRowLocal[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const list = await getMyRecordings();
+      const arr = Array.isArray(list) ? list : [];
+      const completed = arr.filter(
+        (r: any) => String(r?.status ?? '').toLowerCase() === 'completed',
+      );
+      setRows(completed.map(mapRecordingToSessionRow));
+    } catch {
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <WebShell backgroundColor={WEB.sessionsBg}>
@@ -42,11 +95,21 @@ export default function FieldflixSessionsScreen() {
                 <Text style={styles.completedText}>Completed Sessions</Text>
               </View>
 
-              <View style={styles.cards}>
-                {SESSIONS_ROW.map((row) => (
-                  <SessionCard key={row.id} row={row} />
-                ))}
-              </View>
+              {loading ? (
+                <View style={styles.loading}>
+                  <ActivityIndicator size="large" color={WEB.green} />
+                </View>
+              ) : rows.length === 0 ? (
+                <Text style={styles.empty}>
+                  No completed sessions yet. Finish a recording to see it here.
+                </Text>
+              ) : (
+                <View style={styles.cards}>
+                  {rows.map((row) => (
+                    <SessionCard key={row.id} row={row} />
+                  ))}
+                </View>
+              )}
             </View>
           </View>
         </ScrollView>
@@ -56,7 +119,7 @@ export default function FieldflixSessionsScreen() {
   );
 }
 
-function SessionCard({ row }: { row: SessionRow }) {
+function SessionCard({ row }: { row: SessionRowLocal }) {
   return (
     <View style={styles.card}>
       <Image source={BG.sessionCard} style={StyleSheet.absoluteFill} resizeMode="cover" />
@@ -173,6 +236,20 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
     color: WEB.white,
+  },
+  loading: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  empty: {
+    fontFamily: FF.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: 'rgba(255,255,255,0.6)',
+    textAlign: 'center',
+    paddingVertical: 24,
+    paddingHorizontal: 8,
   },
   cards: {
     width: '100%',

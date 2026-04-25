@@ -27,8 +27,10 @@ export default function SharedRecordingsSection() {
     const fetchSharedRecordings = async () => {
       setIsLoading(true);
       try {
-        const response = await axiosInstance.get('/recording/shared-recordings');
-        const data = response.data?.data || [];
+        const response = await axiosInstance.get<unknown[]>(
+          '/recording/shared-recordings',
+        );
+        const data = Array.isArray(response.data) ? response.data : [];
         setSharedRecordings(data);
       } catch (error: any) {
         console.error('📛 Error fetching shared recordings:', error.message);

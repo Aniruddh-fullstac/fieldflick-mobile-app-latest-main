@@ -1,5 +1,6 @@
 import { BASE_URL } from '@/data/constants';
 import axiosInstance from '@/utils/axiosInstance';
+import { unwrapNestPayload } from '@/utils/unwrapNestPayload';
 import axios, { type AxiosError } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 
@@ -19,9 +20,14 @@ export function getFieldflixApiErrorMessage(e: unknown, fallback: string): strin
       const code = ax.code;
       const bits: string[] = [ax.message || 'Request failed'];
       if (code) bits.push(`(${code})`);
-      if (typeof __DEV__ !== 'undefined' && __DEV__ && ax.config) {
+      if (ax.config) {
         const fullUrl = `${ax.config.baseURL ?? ''}${ax.config.url ?? ''}`;
-        if (fullUrl) bits.push(`— ${fullUrl}`);
+        if (fullUrl) {
+          bits.push(`— ${fullUrl}`);
+        }
+        if (code === 'ERR_NETWORK' && (ax.config.baseURL ?? '').includes('ngrok')) {
+          bits.push('Tip: use https://…ngrok-free.app (no :8000). Rebuild the app after changing the API URL.');
+        }
       }
       return bits.join(' ');
     }
@@ -37,20 +43,15 @@ export function normalizeMobile(raw: string): string {
   return d;
 }
 
-/** Nest `GlobalResponseInterceptor` wraps payloads as `{ success, data }`. */
-function unwrapNest<T>(body: unknown): T {
-  if (body && typeof body === 'object' && 'data' in body && (body as { data: T }).data != null) {
-    return (body as { data: T }).data;
-  }
-  return body as T;
-}
+/** @deprecated use `unwrapNestPayload` from `@/utils/unwrapNestPayload` — kept for any older imports */
+export { unwrapNestPayload as unwrapNest } from '@/utils/unwrapNestPayload';
 
 export async function sendOtp(mobile: string) {
   const m = normalizeMobile(mobile);
   const { data } = await axiosInstance.post<{ message: string }>('/auth/send-otp', {
     mobile: m,
   });
-  return unwrapNest<{ message: string }>(data);
+  return data;
 }
 
 export type VerifyOtpResponse = {
@@ -67,24 +68,27 @@ export async function verifyOtp(mobile: string, otp: string) {
     mobile: m,
     otp: otp.replace(/\D/g, '').slice(0, 6),
   });
-  return unwrapNest<VerifyOtpResponse>(data);
+  return data;
 }
 
 export async function getNotificationCount() {
-  const { data } = await axiosInstance.get<{ count?: number } | number>(
-    '/notification/user/count',
-  );
-  return typeof data === 'number' ? data : data?.count ?? 0;
+  const { data } = await axiosInstance.get('/notification/user/count');
+  if (typeof data === 'number' && !Number.isNaN(data)) return data;
+  if (data && typeof data === 'object' && 'count' in data) {
+    const c = (data as { count?: number }).count;
+    return typeof c === 'number' && !Number.isNaN(c) ? c : 0;
+  }
+  return 0;
 }
 
 export async function getMyRecordings() {
-  const { data } = await axiosInstance.get<unknown[]>('/recording/my-recordings');
-  return data;
+  const { data } = await axiosInstance.get('/recording/my-recordings');
+  return Array.isArray(data) ? data : [];
 }
 
 export async function getSharedWithMe() {
-  const { data } = await axiosInstance.get<unknown[]>('/recording/shared-with-me');
-  return data;
+  const { data } = await axiosInstance.get('/recording/shared-with-me');
+  return Array.isArray(data) ? data : [];
 }
 
 /** Backend `ESportsSupported`: e.g. `Pickleball`, `Paddle`, `Cricket`. */
@@ -113,13 +117,12 @@ export async function getTurfsPage(
   if (extra?.longitude != null) params.longitude = extra.longitude;
   if (extra?.radiusKm != null) params.radius = extra.radiusKm;
   const { data } = await axiosInstance.get('/turfs', { params });
-  /** Backend wraps payloads in `GlobalResponseInterceptor` as `{ success, data }`. */
-  return unwrapNest<{ items?: unknown[]; meta?: unknown } | unknown[]>(data);
+  return data;
 }
 
 export async function getUser(userId: string) {
   const { data } = await axiosInstance.get(`/users/${userId}`);
-  return unwrapNest<FieldflixUser>(data);
+  return data;
 }
 
 export type FieldflixUser = {
@@ -184,7 +187,7 @@ export async function getMyProfile(token: string): Promise<FieldflixUser | null>
 }
 
 export async function patchUser(body: Record<string, unknown>) {
-  const { data } = await axiosInstance.patch('/users', body);
+  const { data } = await axiosInstance.patch<unknown>('/users', body);
   return data;
 }
 
@@ -217,11 +220,15 @@ export async function uploadProfilePicture(params: {
     type: mime,
   } as unknown as Blob);
 
+  const ngrokHeaders =
+    BASE_URL.includes('ngrok') ? { 'ngrok-skip-browser-warning': 'true' } : {};
   const res = await fetch(`${BASE_URL}/users/upload/profile/picture`, {
     method: 'PATCH',
     headers: {
       Accept: 'application/json',
+      'User-Agent': 'FieldFlicks/1.0 (React Native; FieldFlicks Mobile)',
       Authorization: `Bearer ${token}`,
+      ...ngrokHeaders,
       // Do NOT set Content-Type here — RN adds `multipart/form-data;
       // boundary=...` automatically from the FormData body. Setting it
       // manually drops the boundary and the server rejects the payload.
@@ -255,17 +262,60 @@ export async function uploadProfilePicture(params: {
 
   const ct = res.headers.get('content-type') ?? '';
   if (ct.includes('application/json')) {
-    const body = (await res.json()) as string | { data?: string; message?: string };
-    if (typeof body === 'string') return body;
-    return (body?.data as string) ?? '';
+    const raw = await res.json();
+    const unwrapped = unwrapNestPayload<string | { data?: string; message?: string }>(raw);
+    if (typeof unwrapped === 'string') return unwrapped;
+    if (unwrapped && typeof unwrapped === 'object' && 'data' in unwrapped) {
+      return (unwrapped as { data?: string }).data ?? '';
+    }
+    return typeof unwrapped === 'object' && unwrapped && 'message' in unwrapped
+      ? String((unwrapped as { message?: string }).message ?? '')
+      : '';
   }
   const text = await res.text();
   return text.replace(/^"|"$/g, '');
 }
 
-export async function getNotifications(page = 1) {
-  const { data } = await axiosInstance.get('/notification', {
-    params: { page },
+export type PlanId = 'free' | 'pro' | 'premium';
+
+export type PlanOrderResponse = {
+  id: string;
+  razorpay_order_id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  payment_type: string;
+  created_at?: string;
+  expires_at?: string;
+};
+
+/** Creates a Razorpay order for the premium / plan screen (`POST /payments/plan/create-order`). */
+export async function createPlanOrder(plan: PlanId): Promise<PlanOrderResponse> {
+  const { data } = await axiosInstance.post<PlanOrderResponse>('/payments/plan/create-order', {
+    plan,
   });
+  return data as PlanOrderResponse;
+}
+
+/** Confirms payment after native Razorpay Checkout (`POST /payments/verify`). */
+export async function verifyRazorpayPayment(body: {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  status: 'completed' | 'failed' | 'pending' | 'cancelled' | 'refunded';
+}) {
+  const { data } = await axiosInstance.post('/payments/verify', body);
   return data;
+}
+
+export async function getNotifications(page = 1, limit = 50) {
+  const { data } = await axiosInstance.get('/notification', {
+    params: { page, limit },
+  });
+  if (data == null) return [];
+  if (Array.isArray(data)) return data;
+  if (typeof data === 'object' && data !== null && 'items' in data) {
+    const items = (data as { items?: unknown }).items;
+    return Array.isArray(items) ? items : [];
+  }
+  return [];
 }

@@ -1,5 +1,6 @@
 import { BASE_URL } from "@/data/constants";
-import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "axios";
+import { unwrapNestPayload } from "@/utils/unwrapNestPayload";
+import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig, AxiosResponse } from "axios";
 import { MMKV } from "react-native-mmkv";
 
 export const storage = new MMKV({ id: "app_storage" });
@@ -22,6 +23,10 @@ const apiClient: AxiosInstance = axios.create({
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
+    "User-Agent": "FieldFlicks/1.0 (React Native; FieldFlicks Mobile)",
+    ...(BASE_URL.includes("ngrok")
+      ? { "ngrok-skip-browser-warning": "true" }
+      : {}),
   },
   timeout: 15000,
 });
@@ -40,9 +45,17 @@ apiClient.interceptors.request.use(
 );
 
 apiClient.interceptors.response.use(
-  (response) => {
+  (response: AxiosResponse) => {
+    if (response.data !== undefined) {
+      response.data = unwrapNestPayload(response.data);
+    }
     return response;
   },
+  (err) => Promise.reject(err)
+);
+
+apiClient.interceptors.response.use(
+  (response) => response,
   async (error: AxiosError) => {
     let message = `HTTP ${error.response?.status || "UNKNOWN"}`;
     if (error.response?.data) {

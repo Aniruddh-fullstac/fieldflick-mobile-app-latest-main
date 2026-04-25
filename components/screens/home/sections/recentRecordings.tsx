@@ -111,8 +111,10 @@ export default function RecentRecordingsSection() {
     const fetchRecordings = async () => {
       setIsLoading(true);
       try {
-        const response = await axiosInstance.get('/recording/my-recordings');
-        const data = response.data?.data || [];
+        const response = await axiosInstance.get<unknown[]>(
+          '/recording/my-recordings',
+        );
+        const data = Array.isArray(response.data) ? response.data : [];
 
         setRecordings(data); // assuming passed from props/state
         dispatch(setRecording(data)); // send to Redux
